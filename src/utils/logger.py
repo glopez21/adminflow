@@ -1,35 +1,9 @@
 """
 Logging Configuration Module for AdminFlow.
 
-This module provides comprehensive logging capabilities for the AdminFlow
-Active Directory automation system. It establishes both file-based and
-console logging with structured output format.
-
-Features:
-- Configurable log levels
-- Automatic log directory creation
-- Timestamped output
-- Custom logger class for AD operations
-- Security event logging
-
-Usage:
-    # Basic setup - configures root logger
-    setup_logging("logs/ad_automation.log")
-
-    # Use logger
-    logger = logging.getLogger(__name__)
-    logger.info("Operation completed")
-
-    # Use custom ADLogger for structured logging
-    ad_logger = ADLogger("ad_operations")
-    ad_logger.log_operation("User Creation", "SUCCESS", "Created user jsmith")
-
-Log Output Format:
-    2024-01-15 10:30:45 - module_name - INFO - Message content
-
-Files:
-    Log files are stored in the logs/ directory with rotation
-    managed by the operating system or external tools.
+.. deprecated::
+    This module is deprecated. Use ``src.utils.log_config`` (structlog) instead.
+    Retained for backward compatibility only.
 """
 
 import logging

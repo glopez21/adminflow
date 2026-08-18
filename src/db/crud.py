@@ -50,11 +50,18 @@ class SystemService:
         skip: int = 0,
         limit: int = 100,
         status: str | None = None,
+        system_type: str | None = None,
+        tag: str | None = None,
     ) -> list[System]:
         """List systems with optional filtering."""
         query = db.query(System)
         if status:
             query = query.filter(System.status == status)
+        if system_type:
+            query = query.filter(System.system_type == system_type)
+        if tag:
+            # Tags stored as comma-separated text; use LIKE for substring match
+            query = query.filter(System.tags.like(f"%{tag}%"))
         return query.offset(skip).limit(limit).all()
 
     @staticmethod

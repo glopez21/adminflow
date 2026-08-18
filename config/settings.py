@@ -54,12 +54,24 @@ class Settings(BaseSettings):
     azure_client_id: str | None = Field(default=None)
     azure_client_secret: str | None = Field(default=None)
 
-    cors_allowed_origins: list[str] = Field(default=["*"])
+    cors_allowed_origins: list[str] = Field(default=[])
     cors_allow_credentials: bool = Field(default=True)
 
-    api_key_ad_admin: str = Field(default="ad-admin-key-001")
-    api_key_ad_auto: str = Field(default="ad-auto-key-002")
-    api_key_ad_read: str = Field(default="ad-read-key-003")
+    api_key_admin: str = Field(default="ad-admin-key-001")
+    api_key_automation: str = Field(default="ad-auto-key-002")
+    api_key_readonly: str = Field(default="ad-read-key-003")
+
+    admin_user: str = Field(default="admin")
+    admin_password: str = Field(default="changeme")
+    service_user: str | None = Field(default=None)
+    service_password: str | None = Field(default=None)
+    viewer_user: str | None = Field(default=None)
+    viewer_password: str | None = Field(default=None)
+
+    rate_limit_per_minute: int = Field(default=60)
+
+    ad_pool_max_size: int = Field(default=10)
+    ad_pool_ttl_seconds: int = Field(default=300)
 
     @property
     def password_policy(self) -> dict:

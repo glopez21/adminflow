@@ -24,16 +24,16 @@ Authentication:
 
 Example:
     # Add a system to inventory
-    curl -X POST -H "X-API-Key: ad-admin-key-001" \
-         -H "Content-Type: application/json" \
-         -d '{"hostname": "web-server-01", "ip_address": "192.168.1.100", \
-             "system_type": "server", "os": "Ubuntu 22.04"}' \
+    curl -X POST -H "X-API-Key: ad-admin-key-001" \\
+         -H "Content-Type: application/json" \\
+         -d '{"hostname": "web-server-01", "ip_address": "192.168.1.100", \\
+             "system_type": "server", "os": "Ubuntu 22.04"}' \\
          http://localhost:8000/api/systems/
 
     # Test SSH connectivity
-    curl -X POST -H "Authorization: Bearer <token>" \
-         -H "Content-Type: application/json" \
-         -d '{"target_host": "192.168.1.100", "connection_type": "ssh"}' \
+    curl -X POST -H "Authorization: Bearer <token>" \\
+         -H "Content-Type: application/json" \\
+         -d '{"target_host": "192.168.1.100", "connection_type": "ssh"}' \\
          http://localhost:8000/api/systems/remote-connect
 """
 
@@ -44,65 +44,63 @@ import socket
 import subprocess
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
 
 from src.api.models.schemas import RemoteConnectionRequest, SystemCreate, SystemUpdate
+from src.db.crud import SystemService
+from src.db.models import System
+from src.db.session import get_db
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-SYSTEMS_DB = "reports/systems.json"
 
+def _serialize_system(system: System) -> dict:
+    """Convert a System ORM object to an API-compatible dict."""
+    tags = None
+    if system.tags:
+        try:
+            tags = json.loads(system.tags)
+        except (json.JSONDecodeError, TypeError):
+            tags = [t.strip() for t in system.tags.split(",") if t.strip()]
 
-def load_systems() -> list[dict]:
-    try:
-        if os.path.exists(SYSTEMS_DB):
-            with open(SYSTEMS_DB) as f:
-                return json.load(f)
-    except Exception as e:
-        logger.error(f"Failed to load systems: {e}")
-    return []
-
-
-def save_systems(systems: list[dict]) -> None:
-    os.makedirs(os.path.dirname(SYSTEMS_DB), exist_ok=True)
-    with open(SYSTEMS_DB, "w") as f:
-        json.dump(systems, f, indent=2)
-
-
-@router.post("/", response_model=dict)
-async def add_system(system: SystemCreate):
-    """
-    Add a new system to the inventory.
-
-    Registers a new system with hostname, IP address, type, and
-    optional attributes like OS, description, location, and tags.
-
-    Args:
-        system: SystemCreate schema with system details
-
-    Returns:
-        dict: Success status and created system information
-    """
-    systems = load_systems()
-
-    system_data = {
-        "id": len(systems) + 1,
+    return {
+        "id": system.id,
         "hostname": system.hostname,
         "ip_address": system.ip_address,
         "system_type": system.system_type,
         "os": system.os,
         "description": system.description,
         "location": system.location,
-        "tags": system.tags or [],
-        "status": "active",
-        "added": datetime.now(timezone.utc).isoformat(),
+        "tags": tags or [],
+        "status": system.status,
+        "added": system.created_at.isoformat() if system.created_at else None,
     }
 
-    systems.append(system_data)
-    save_systems(systems)
 
-    return {"status": "success", "system": system_data}
+# ============================================================================
+# CRUD ENDPOINTS (SQLAlchemy-backed)
+# ============================================================================
+
+
+@router.post("/", response_model=dict)
+async def add_system(system: SystemCreate, db: Session = Depends(get_db)):
+    """Add a new system to the inventory."""
+    tags_json = json.dumps(system.tags) if system.tags else None
+
+    db_system = SystemService.create_system(
+        db,
+        hostname=system.hostname,
+        ip_address=system.ip_address,
+        system_type=system.system_type,
+        os=system.os,
+        description=system.description,
+        location=system.location,
+        tags=tags_json,
+    )
+
+    return {"status": "success", "system": _serialize_system(db_system)}
 
 
 @router.get("/", response_model=dict)
@@ -110,107 +108,55 @@ async def list_systems(
     system_type: str | None = None,
     status: str | None = None,
     tag: str | None = None,
+    db: Session = Depends(get_db),
 ):
-    """
-    List all systems with optional filters.
-
-    Retrieves all systems from inventory, optionally filtered by
-    system type, status, or tags.
-
-    Args:
-        system_type: Filter by system type (windows, linux, server, etc.)
-        status: Filter by status (active, inactive, maintenance)
-        tag: Filter by tag name
-
-    Returns:
-        dict: Count and list of matching systems
-
-    Example:
-        GET /api/systems/?system_type=server&status=active
-    """
-    systems = load_systems()
-
-    if system_type:
-        systems = [s for s in systems if s.get("system_type") == system_type]
-    if status:
-        systems = [s for s in systems if s.get("status") == status]
-    if tag:
-        systems = [s for s in systems if tag in s.get("tags", [])]
-
-    return {"count": len(systems), "systems": systems}
+    """List all systems with optional filters."""
+    systems = SystemService.list_systems(
+        db, status=status, system_type=system_type, tag=tag
+    )
+    return {"count": len(systems), "systems": [_serialize_system(s) for s in systems]}
 
 
 @router.get("/{system_id}", response_model=dict)
-async def get_system(system_id: int):
-    """
-    Get detailed information about a specific system.
-
-    Retrieves all stored information about a system by its ID.
-
-    Args:
-        system_id: The ID of the system to retrieve
-
-    Returns:
-        dict: System details
-
-    Raises:
-        HTTPException: If system not found (404)
-    """
-    systems = load_systems()
-    for system in systems:
-        if system.get("id") == system_id:
-            return system
-    raise HTTPException(status_code=404, detail="System not found")
+async def get_system(system_id: int, db: Session = Depends(get_db)):
+    """Get detailed information about a specific system."""
+    system = SystemService.get_system(db, system_id)
+    if not system:
+        raise HTTPException(status_code=404, detail="System not found")
+    return _serialize_system(system)
 
 
 @router.put("/{system_id}")
-async def update_system(system_id: int, update: SystemUpdate):
-    """
-    Update system information.
+async def update_system(
+    system_id: int, update: SystemUpdate, db: Session = Depends(get_db)
+):
+    """Update system information."""
+    existing = SystemService.get_system(db, system_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="System not found")
 
-    Updates one or more attributes of an existing system.
-    Only provided fields are updated, others remain unchanged.
+    update_data = update.model_dump(exclude_unset=True)
+    if "tags" in update_data and update_data["tags"] is not None:
+        update_data["tags"] = json.dumps(update_data["tags"])
 
-    Args:
-        system_id: The ID of the system to update
-        update: SystemUpdate schema with fields to update
-
-    Returns:
-        dict: Success status and updated system information
-
-    Raises:
-        HTTPException: If system not found (404)
-    """
-    systems = load_systems()
-
-    for system in systems:
-        if system.get("id") == system_id:
-            update_data = update.dict(exclude_unset=True)
-            system.update(update_data)
-            system["updated"] = datetime.now(timezone.utc).isoformat()
-            save_systems(systems)
-            return {"status": "success", "system": system}
-
-    raise HTTPException(status_code=404, detail="System not found")
+    updated = SystemService.update_system(db, system_id, **update_data)
+    if not updated:
+        raise HTTPException(status_code=404, detail="System not found")
+    return {"status": "success", "system": _serialize_system(updated)}
 
 
 @router.delete("/{system_id}")
-async def delete_system(system_id: int):
-    """
-    Remove a system from the inventory.
-
-    Deletes a system record from the inventory database.
-
-    Args:
-        system_id: The ID of the system to delete
-
-    Returns:
-        dict: Success status with deleted system ID
-    """
-    systems = load_systems()
-    systems = [s for s in systems if s.get("id") != system_id]
-    save_systems(systems)
+async def delete_system(system_id: int, db: Session = Depends(get_db)):
+    """Remove a system from the inventory."""
+    deleted = SystemService.delete_system(db, system_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="System not found")
     return {"status": "success", "deleted": system_id}
+
+
+# ============================================================================
+# CONNECTIVITY / NETWORK ENDPOINTS (no DB needed)
+# ============================================================================
 
 
 @router.post("/remote-connect")
@@ -220,12 +166,6 @@ async def remote_connect(request: RemoteConnectionRequest):
 
     Performs connectivity tests for various remote access protocols
     including SSH, RDP, VNC, WinRM, SMB, or simple ping/port checks.
-
-    Args:
-        request: RemoteConnectionRequest with connection parameters
-
-    Returns:
-        dict: Test results including status and details
     """
     target = request.target_host
     conn_type = request.connection_type
@@ -273,42 +213,13 @@ async def remote_connect(request: RemoteConnectionRequest):
 
 @router.post("/ping")
 async def ping_host_api(host: str, count: int = 4):
-    """
-    Ping a host and return results.
-
-    Sends ICMP ping packets to the target host and reports
-    packet loss and response status.
-
-    Args:
-        host: Hostname or IP address to ping
-        count: Number of ping packets to send (default: 4)
-
-    Returns:
-        dict: Ping results with status and packet statistics
-    """
-    result = ping_host(host, count)
-    return result
+    """Ping a host and return results."""
+    return ping_host(host, count)
 
 
 @router.post("/port-scan")
 async def port_scan(host: str, ports: list[int] | None = None):
-    """
-    Scan ports on a host.
-
-    Checks the status of specified ports (or defaults to common ports)
-    on the target host to determine which services are available.
-
-    Args:
-        host: Hostname or IP address to scan
-        ports: Optional list of ports to scan (defaults to common ports)
-
-    Returns:
-        dict: Host and list of port results
-
-    Default Ports:
-        22 (SSH), 23 (Telnet), 80 (HTTP), 443 (HTTPS), 3389 (RDP),
-        445 (SMB), 5985 (WinRM), 8080 (HTTP-Alt)
-    """
+    """Scan ports on a host."""
     if ports is None:
         ports = [22, 23, 80, 443, 3389, 445, 5985, 8080]
 
@@ -320,20 +231,13 @@ async def port_scan(host: str, ports: list[int] | None = None):
     return {"host": host, "ports": results}
 
 
+# ============================================================================
+# HELPERS
+# ============================================================================
+
+
 def ping_host(host: str, count: int = 4) -> dict:
-    """
-    Ping a host and return results.
-
-    Executes the system ping command and parses the output
-    to determine if the host is reachable.
-
-    Args:
-        host: Target hostname or IP address
-        count: Number of ping attempts
-
-    Returns:
-        dict: Ping status and statistics
-    """
+    """Ping a host and return results."""
     try:
         param = "-n" if os.name == "nt" else "-c"
         command = ["ping", param, str(count), host]
@@ -358,20 +262,7 @@ def ping_host(host: str, count: int = 4) -> dict:
 
 
 def check_port(host: str, port: int, timeout: int = 5) -> dict:
-    """
-    Check if a port is open on a host.
-
-    Attempts a TCP connection to the specified port and
-    reports whether it's open, closed, or in error.
-
-    Args:
-        host: Target hostname or IP address
-        port: Port number to check
-        timeout: Connection timeout in seconds
-
-    Returns:
-        dict: Port status and service name
-    """
+    """Check if a port is open on a host."""
     try:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.settimeout(timeout)
@@ -389,24 +280,7 @@ def check_port(host: str, port: int, timeout: int = 5) -> dict:
 
 
 def get_service_name(port: int) -> str:
-    """
-    Get common service name for a port number.
-
-    Maps well-known port numbers to their standard service names.
-
-    Args:
-        port: Port number
-
-    Returns:
-        str: Service name or "Unknown" if not in known list
-
-    Known Ports:
-        21=FTP, 22=SSH, 23=Telnet, 25=SMTP, 53=DNS, 80=HTTP,
-        110=POP3, 143=IMAP, 443=HTTPS, 445=SMB, 993=IMAPS,
-        995=POP3S, 1433=MSSQL, 3306=MySQL, 3389=RDP,
-        5432=PostgreSQL, 5900=VNC, 5985=WinRM, 6379=Redis,
-        8080=HTTP-Proxy, 8443=HTTPS-Alt, 27017=MongoDB
-    """
+    """Get common service name for a port number."""
     services = {
         22: "SSH",
         23: "Telnet",
@@ -435,20 +309,7 @@ def get_service_name(port: int) -> str:
 
 
 def test_connection(host: str, conn_type: str, port: int | None = None) -> dict:
-    """
-    Test various remote connection types.
-
-    Performs connectivity tests for specific remote access protocols
-    by checking the default port for that protocol.
-
-    Args:
-        host: Target hostname or IP address
-        conn_type: Connection type (ssh, rdp, vnc, winrm, smb, telnet)
-        port: Optional custom port (defaults to protocol standard)
-
-    Returns:
-        dict: Connection test results
-    """
+    """Test various remote connection types."""
     ports = {
         "ssh": 22,
         "rdp": 3389,
@@ -467,18 +328,7 @@ def test_connection(host: str, conn_type: str, port: int | None = None) -> dict:
 
 @router.get("/types")
 async def get_system_types():
-    """
-    Get list of supported system types.
-
-    Returns the list of valid system type values that can be
-    used when creating or filtering systems in the inventory.
-
-    Returns:
-        dict: List of system type identifiers
-
-    Types:
-        windows, linux, macos, network, printer, server, storage, iot
-    """
+    """Get list of supported system types."""
     return {
         "types": [
             "windows",
@@ -495,15 +345,7 @@ async def get_system_types():
 
 @router.get("/services")
 async def get_common_services():
-    """
-    Get list of common services and their port numbers.
-
-    Returns a reference list of commonly used services and
-    their associated port numbers for quick reference.
-
-    Returns:
-        dict: List of common services with port numbers
-    """
+    """Get list of common services and their port numbers."""
     return {
         "services": [
             {"port": 22, "name": "SSH"},

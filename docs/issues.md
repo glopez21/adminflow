@@ -3,31 +3,31 @@
 ## Security Issues
 
 ### CRITICAL: Plaintext Password Storage
-- **File**: `src/api/middleware/auth.py:68-79`
+- **File**: `src/api/middleware/auth.py`
 - **Description**: `USERS_DB` stores passwords in plaintext (`"admin123"`, `"service123"`, `"viewer123"`)
 - **Impact**: Any attacker with file read access or DB access gains all credentials
 - **Fix**: Replace `verify_password` with bcrypt, store hashed passwords, or remove hardcoded user DB entirely in favor of env vars / external auth
-- **Status**: Open
+- **Status**: Fixed — bcrypt hashing + env-var-backed users (admin/service/viewer)
 
 ### CRITICAL: Hardcoded Credentials
-- **File**: `src/api/middleware/auth.py:49-53`
+- **File**: `src/api/middleware/auth.py`
 - **Description**: API keys are configured via env vars but fall back to hardcoded defaults (`ad-admin-key-001`, etc.)
 - **Impact**: Easy to miss setting these in production, leaving default keys active
 - **Fix**: Fail at startup if API keys are still defaults (compare against known default values)
-- **Status**: Open
+- **Status**: Fixed — app raises `RuntimeError` on startup if any default key is detected
 
 ### HIGH: CORS Allows All Origins
-- **File**: `src/api/main.py:147`
+- **File**: `config/settings.py`, `src/api/main.py`
 - **Description**: `allow_origins=["*"]` allows any website to make cross-origin requests
 - **Impact**: CSRF-style attacks possible if any endpoint uses cookie/session auth
-- **Fix**: Read from `settings.cors_allowed_origins` instead of hardcoded `["*"]`
-- **Status**: Open
+- **Fix**: Default changed to empty list `[]`; reads from `settings.cors_allowed_origins`
+- **Status**: Fixed
 
 ### MEDIUM: No Rate Limiting
 - **Description**: No rate limiting on any API endpoint
 - **Impact**: Brute force attacks against JWT auth endpoint are unthrottled
-- **Fix**: Add rate limiting middleware or use a gateway (Traefik/NGINX)
-- **Status**: Open
+- **Fix**: Added slowapi rate limiting middleware (default 60 req/min per IP)
+- **Status**: Fixed
 
 ## Architecture Issues
 
@@ -36,21 +36,21 @@
 - **Description**: Every API call creates a fresh `ADConnection` using `ADConnection(server, username, password, base_dn)` and disconnects immediately. `ADConnectionPool` exists (`src/utils/ad_connection.py:246`) but is never used by routes.
 - **Impact**: Unnecessary latency on every request; no connection reuse under load
 - **Fix**: Wire `ADConnectionPool.acquire()`/`release()` into all route handlers
-- **Status**: Open
+- **Status**: Fixed — all route files use `get_pooled_connection`/`release_connection` with `try/finally`
 
 ### HIGH: Dual Scheduler Conflict
 - **Files**: `src/utils/scheduler.py` (APScheduler), `src/tasks/celery.py` (Celery)
 - **Description**: Two separate scheduling systems with overlapping functionality. Both define similar jobs (health checks, security audits, inactive reports, config backups). APScheduler runs in-process, Celery runs distributed — but there's no clear boundary for which should handle what.
 - **Impact**: Potential for double-execution. Maintenance burden. Unclear which system should be used for new scheduled tasks.
 - **Fix**: Pick one. Celery for distributed/async (recommended), APScheduler for single-node simplicity (if Celery is overkill).
-- **Status**: Open
+- **Status**: In Progress — APScheduler module marked deprecated; Celery is the primary scheduler
 
 ### MEDIUM: JSON File vs SQLAlchemy Duality
 - **Files**: `src/api/routes/systems.py`, `src/db/models.py`
 - **Description**: SQLAlchemy models exist for `System`, `ScheduledJob`, `AuditLog` with a full Alembic migration, but the API routes for systems still read/write `reports/systems.json` directly. The DB session factory and CRUD service exist but are unused.
 - **Impact**: Inconsistent data layer. JSON files don't support concurrent access, transactions, or queries.
 - **Fix**: Migrate systems routes to use `src/db/crud.py` services. Alembic migration already exists.
-- **Status**: Open
+- **Status**: Fixed — `systems.py` now uses `SystemService` + FastAPI `get_db` dependency; JSON functions removed
 
 ## Platform Issues
 
@@ -83,7 +83,7 @@
 - **Description**: The `ADLogger` class and `setup_logging` function coexist with `src/utils/log_config.py` which provides structlog-based configuration. The API's lifespan calls `setup_logging` from `logger.py`, not `log_config.py`.
 - **Impact**: Two competing logging systems. structlog features (JSON output, context binding) are unused.
 - **Fix**: Standardize on `log_config.py` (structlog), remove or deprecate `logger.py`
-- **Status**: Open
+- **Status**: Fixed — `api/main.py` now uses `log_config.configure_logging()`; `logger.py` marked deprecated
 
 ### LOW: Inline CSS in Web Dashboard
 - **File**: `web/app.py`, `web/templates/*.html`

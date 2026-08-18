@@ -45,6 +45,8 @@ dependencies = [
     "celery>=5.3.0",
     "redis>=5.0.0",
     "python-multipart>=0.0.28",
+    "bcrypt>=4.0.0",
+    "slowapi>=0.1.9",
 ]
 
 [dependency-groups]
@@ -82,7 +84,7 @@ no_implicit_optional = true
 check_untyped_defs = true
 
 [[tool.mypy.overrides]]
-module = ["pyad", "celery", "apscheduler.*"]
+module = ["pyad", "celery", "apscheduler.*", "slowapi"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

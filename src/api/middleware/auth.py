@@ -19,6 +19,7 @@ Security Considerations:
 - Use strong SECRET_KEY (via environment variable)
 - Tokens expire after configured duration
 - Implement HTTPS in production
+- Passwords hashed with bcrypt
 
 Example:
     # Using API Key in header
@@ -28,12 +29,11 @@ Example:
     curl -H "Authorization: Bearer <token>" http://localhost:8000/api/users
 """
 
-import hashlib
 import logging
-import os
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import bcrypt
 import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import APIKeyHeader, APIKeyQuery, HTTPBearer
@@ -49,22 +49,44 @@ ALGORITHM = settings.jwt_algorithm
 ACCESS_TOKEN_EXPIRE_MINUTES = settings.jwt_expiration_minutes
 
 API_KEYS = {
-    "admin": settings.api_key_ad_admin,
-    "automation": settings.api_key_ad_auto,
-    "readonly": settings.api_key_ad_read,
+    "admin": settings.api_key_admin,
+    "automation": settings.api_key_automation,
+    "readonly": settings.api_key_readonly,
 }
 
 DEFAULT_API_KEYS = {"ad-admin-key-001", "ad-auto-key-002", "ad-read-key-003"}
 
-if not os.environ.get("ADMINFLOW_SUPPRESS_KEY_WARNING"):
+
+def _check_default_keys() -> None:
+    """Fail at startup if any API key still uses a default value."""
+    found_defaults = []
     for name, key in API_KEYS.items():
         if key in DEFAULT_API_KEYS:
-            logger.warning(
-                "DEFAULT API KEY IN USE for '%s': set %s environment variable "
-                "to a unique value in production",
-                name,
-                f"API_KEY_{name.upper()}",
-            )
+            found_defaults.append(f"API_KEY_{name.upper()}")
+    if found_defaults:
+        raise RuntimeError(
+            "DEFAULT API KEYS DETECTED — refusing to start. "
+            f"Set the following environment variables to unique values: {', '.join(found_defaults)}. "
+            "See .env.example for details."
+        )
+
+
+_check_default_keys()
+
+
+# ============================================================================
+# USER DATABASE (env-var backed)
+# ============================================================================
+
+
+def _hash_password(password: str) -> bytes:
+    """Hash a password using bcrypt."""
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt())
+
+
+def _verify_password(plain_password: str, hashed: bytes) -> bool:
+    """Verify a plaintext password against a bcrypt hash."""
+    return bcrypt.checkpw(plain_password.encode("utf-8"), hashed)
 
 
 class TokenData(BaseModel):
@@ -78,31 +100,46 @@ class User(BaseModel):
     scopes: list[str] = ["read"]
 
 
-def _hash_password(password: str) -> str:
-    return hashlib.sha256(password.encode()).hexdigest()
+def _build_users_db() -> dict[str, dict[str, Any]]:
+    """Build the users database from environment variables."""
+    users: dict[str, dict[str, Any]] = {}
 
-
-USERS_DB: dict[str, dict[str, Any]] = {
-    "admin": {
-        "username": "admin",
-        "password": _hash_password("admin123"),
+    # Admin user (required)
+    admin_pw = settings.admin_password
+    users[settings.admin_user] = {
+        "username": settings.admin_user,
+        "password": _hash_password(admin_pw),
         "scopes": ["read", "write", "admin"],
-    },
-    "service": {
-        "username": "service",
-        "password": _hash_password("service123"),
-        "scopes": ["read", "write"],
-    },
-    "viewer": {
-        "username": "viewer",
-        "password": _hash_password("viewer123"),
-        "scopes": ["read"],
-    },
-}
+    }
+
+    # Service user (optional)
+    if settings.service_user and settings.service_password:
+        users[settings.service_user] = {
+            "username": settings.service_user,
+            "password": _hash_password(settings.service_password),
+            "scopes": ["read", "write"],
+        }
+
+    # Viewer user (optional)
+    if settings.viewer_user and settings.viewer_password:
+        users[settings.viewer_user] = {
+            "username": settings.viewer_user,
+            "password": _hash_password(settings.viewer_password),
+            "scopes": ["read"],
+        }
+
+    return users
 
 
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return _hash_password(plain_password) == hashed_password
+USERS_DB = _build_users_db()
+
+
+def verify_password(plain_password: str, hashed_password: str | bytes) -> bool:
+    """Verify a plaintext password against a stored hash."""
+    if isinstance(hashed_password, str):
+        # Legacy support: if somehow a string hash is stored, compare directly
+        return False
+    return _verify_password(plain_password, hashed_password)
 
 
 # ============================================================================
@@ -139,7 +176,7 @@ def authenticate_user(username: str, password: str) -> User | None:
 
     # Authentication successful - return User object
     return User(
-        username=user["username"], password=user["password"], scopes=user["scopes"]
+        username=user["username"], password="", scopes=user["scopes"]
     )
 
 
@@ -164,17 +201,14 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
 
     # Set expiration time
     if expires_delta:
-        # Use custom expiration if provided
         expire = datetime.now(timezone.utc) + expires_delta
     else:
-        # Use default expiration from config
         expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
 
     # Add expiration claim to payload
     to_encode.update({"exp": expire})
 
     # Encode and return JWT token
-    # Uses HS256 algorithm with SECRET_KEY
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
 
@@ -198,17 +232,14 @@ def verify_token(token: str) -> TokenData:
         HTTPException: If token is invalid or expired
     """
     try:
-        # Decode token with secret key
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
 
-        # Extract username from subject claim
         username = payload.get("sub")
         if username is None or not isinstance(username, str):
             raise HTTPException(
                 status_code=401, detail="Invalid token: missing subject"
             )
 
-        # Return TokenData with username and scopes
         return TokenData(username=username, scopes=payload.get("scopes", []))
 
     except jwt.ExpiredSignatureError:
@@ -221,13 +252,7 @@ def verify_token(token: str) -> TokenData:
 # API KEY DEPENDENCIES
 # ============================================================================
 
-# Define FastAPI security schemes for dependency injection
-# These are used to extract API keys from requests
-
-# API key from X-API-Key header
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
-
-# API key from api_key query parameter
 api_key_query = APIKeyQuery(name="api_key", auto_error=False)
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -245,67 +270,39 @@ async def get_current_user(
     """
     FastAPI dependency for authentication.
 
-    This function checks for authentication credentials in the following order:
+    Checks for credentials in the following order:
     1. API Key in X-API-Key header
     2. API Key in api_key query parameter
-    3. JWT Token in Authorization header (via Depends)
+    3. JWT Token in Authorization header
 
     Returns TokenData with user info and scopes if authenticated.
     Raises 401 if no valid credentials provided.
-
-    This is used as a dependency in route handlers:
-        @router.get("/users")
-        async def list_users(current_user: TokenData = Depends(get_current_user)):
-            ...
-
-    Args:
-        token: JWT token from Authorization header (injected by other dependency)
-        api_key: API key from X-API-Key header
-        query_key: API key from query parameter
-
-    Returns:
-        TokenData: Authenticated user's data and permissions
-
-    Raises:
-        HTTPException: 401 if no valid credentials, 403 if invalid API key
     """
-    # -----------------------------------------------------------------------
     # Method 1: Check X-API-Key header
-    # -----------------------------------------------------------------------
     if api_key:
-        # Search through known API keys
         for username, key in API_KEYS.items():
             if key == api_key:
                 logger.debug(f"Authenticated via header API key: {username}")
                 return TokenData(username=username, scopes=["read", "write"])
 
-        # Key not found in known keys
         logger.warning(f"Invalid API key attempted: {api_key[:10]}...")
         raise HTTPException(status_code=403, detail="Invalid API key")
 
-    # -----------------------------------------------------------------------
     # Method 2: Check api_key query parameter
-    # -----------------------------------------------------------------------
     if query_key:
-        # Search through known API keys
         for username, key in API_KEYS.items():
             if key == query_key:
                 logger.debug(f"Authenticated via query API key: {username}")
                 return TokenData(username=username, scopes=["read", "write"])
 
-        # Key not found
         logger.warning(f"Invalid query API key attempted: {query_key[:10]}...")
         raise HTTPException(status_code=403, detail="Invalid API key")
 
-    # -----------------------------------------------------------------------
-    # Method 3: Check JWT token (from Authorization header)
-    # -----------------------------------------------------------------------
+    # Method 3: Check JWT token
     if credentials is not None:
         return verify_token(credentials.credentials)
 
-    # -----------------------------------------------------------------------
     # No credentials provided
-    # -----------------------------------------------------------------------
     raise HTTPException(
         status_code=401,
         detail="No authentication credentials provided. "
@@ -320,24 +317,7 @@ async def get_current_user(
 
 
 async def get_admin_user(current_user: TokenData = Depends(get_current_user)):
-    """
-    Dependency to require admin privileges.
-
-    Use this for routes that require admin-level access:
-        @router.post("/admin/...")
-        async def admin_operation(admin: TokenData = Depends(get_admin_user)):
-            ...
-
-    Args:
-        current_user: The authenticated user from get_current_user
-
-    Returns:
-        TokenData: The current user if admin
-
-    Raises:
-        HTTPException: 403 if user doesn't have admin scope
-    """
-    # Check if admin scope is present
+    """Dependency to require admin privileges."""
     if "admin" not in current_user.scopes:
         logger.warning(
             f"User '{current_user.username}' attempted admin operation without permission"
@@ -345,46 +325,13 @@ async def get_admin_user(current_user: TokenData = Depends(get_current_user)):
         raise HTTPException(
             status_code=403, detail="Admin privileges required for this operation"
         )
-
     return current_user
 
 
 def require_scope(scope: str):
-    """
-    Factory function to create scope-based authorization dependency.
-
-    Use this to require specific scopes for endpoints:
-        @router.get("/sensitive")
-        async def sensitive_data(
-            user: TokenData = Depends(require_scope("admin"))
-        ):
-            ...
-
-    Args:
-        scope: The required scope (e.g., "read", "write", "admin")
-
-    Returns:
-        A FastAPI dependency function
-    """
+    """Factory function to create scope-based authorization dependency."""
 
     async def scope_checker(current_user: TokenData = Depends(get_current_user)):
-        """
-        Inner function that performs the actual scope check.
-
-        Checks if the user has either:
-        1. The specific required scope
-        2. Admin scope (which implies all other scopes)
-
-        Args:
-            current_user: The authenticated user
-
-        Returns:
-            TokenData: The current user if authorized
-
-        Raises:
-            HTTPException: 403 if scope requirement not met
-        """
-        # Check if user has the required scope OR is admin
         if scope not in current_user.scopes and "admin" not in current_user.scopes:
             logger.warning(
                 f"User '{current_user.username}' lacks required scope: {scope}"
@@ -392,7 +339,6 @@ def require_scope(scope: str):
             raise HTTPException(
                 status_code=403, detail=f"Scope '{scope}' required for this operation"
             )
-
         return current_user
 
     return scope_checker

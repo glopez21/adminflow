@@ -1,9 +1,11 @@
 """
 Scheduled Automation Jobs for Active Directory Management.
 
-This module provides a scheduling system for automating recurring AD management
-tasks such as health checks, security audits, inactive account reporting,
-and configuration backups. It uses APScheduler for background job scheduling.
+.. deprecated::
+    This module is deprecated. Use Celery tasks in ``src.tasks.celery`` instead.
+    Celery provides distributed task execution, retry logic, monitoring, and
+    better scalability. This APScheduler-based module is retained for backward
+    compatibility only and will be removed in a future release.
 
 Classes:
     AutomationJob: Base class for all scheduled jobs
@@ -13,37 +15,14 @@ Classes:
     BackupConfigJob: Daily configuration backup job
     SchedulerManager: Manager for scheduling and running jobs
 
-Features:
-    - Cron-based and interval-based scheduling
-    - Job status tracking and manual triggering
-    - Automatic report generation and file storage
-    - Comprehensive error handling and logging
-
-Usage:
-    from src.utils.scheduler import SchedulerManager, create_default_schedule
-    from src.utils.ad_connection import ADConnection
-    import config.settings as settings
-
-    conn = ADConnection(server=settings.AD_SERVER, ...)
-    conn.connect()
-
-    scheduler = SchedulerManager(conn)
-    create_default_schedule(scheduler)
-    scheduler.start()
-
-    # Trigger a job manually
-    result = scheduler.run_job_now("ad_health_check")
-
-    # Get scheduled job info
-    next_runs = scheduler.get_next_runs()
-
 Requirements:
-    - apscheduler: For background job scheduling
+    - apscheduler: For background job scheduling (deprecated, prefer Celery)
 """
 
 import json
 import logging
 import os
+import warnings
 from datetime import datetime, timezone
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -51,6 +30,13 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
 logger = logging.getLogger(__name__)
+
+warnings.warn(
+    "src.utils.scheduler is deprecated and will be removed in a future release. "
+    "Use Celery tasks in src.tasks.celery instead.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 
 class AutomationJob:

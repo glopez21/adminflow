@@ -43,7 +43,7 @@ adminflow/
 
 ## Priority Roadmap
 
-### Phase 1: Connection Pooling & Route Cleanup (Immediate)
+### Phase 1: Connection Pooling & Route Cleanup (Immediate) — COMPLETE
 
 | Task | Files | Effort | Impact |
 |------|-------|--------|--------|
@@ -65,16 +65,17 @@ adminflow/
 | Unit tests for Azure AD | `azure_ad.py` | Medium | Low (no Azure in CI) |
 | API route integration tests | FastAPI TestClient | High | High — exercises full request/response cycle |
 
-### Phase 3: Authentication Hardening (Short-term)
+### Phase 3: Authentication Hardening (Short-term) — COMPLETE
 
 | Task | Files | Effort | Impact |
 |------|-------|--------|--------|
 | Replace plaintext password check with bcrypt | `auth.py` middleware | Low | Critical — security |
 | Remove hardcoded `USERS_DB` with env vars or DB | `auth.py` middleware, `settings.py` | Low | Critical — security |
 | Restrict CORS origins from settings | `api/main.py` | Low | High — security |
-| Add rate limiting middleware | New file or config | Medium | Medium |
+| Add rate limiting middleware | `api/main.py`, `pyproject.toml` | Medium | Medium |
+| Fail at startup on default API keys | `auth.py` | Low | High — security |
 
-### Phase 4: JSON → SQLite Migration (Medium-term)
+### Phase 4: JSON → SQLite Migration (Medium-term) — COMPLETE
 
 | Task | Files | Effort | Impact |
 |------|-------|--------|--------|
@@ -131,28 +132,26 @@ def test_some_method():
 
 ## Connection Pool Pattern
 
-All API routes currently follow this pattern:
+All API routes currently follow this pattern (Phase 1 — complete):
 ```python
-conn = ADConnection(server, username, password, base_dn)
-conn.connect()
-manager = SomeManager(conn)
-try:
-    result = manager.some_method()
-    return result
-finally:
-    conn.disconnect()
-```
+from src.utils.ad_connection import get_pooled_connection, release_connection
 
-Target pattern using pool:
-```python
-pool = get_ad_pool()  # global singleton, initialized at app startup
-conn = pool.acquire(server, username, password, base_dn)
-manager = SomeManager(conn)
+def get_user_manager():
+    conn = get_pooled_connection(
+        server=settings.AD_SERVER,
+        username=settings.AD_USER,
+        password=settings.AD_PASSWORD,
+        base_dn=settings.AD_BASE_DN,
+    )
+    return ADUserManager(conn), conn
+
+# In endpoint:
+manager, conn = get_user_manager()
 try:
     result = manager.some_method()
     return result
 finally:
-    pool.release(conn)
+    release_connection(conn)
 ```
 
 ## Environment Configuration

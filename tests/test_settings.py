@@ -21,6 +21,18 @@ def test_cors_origins_empty_string_is_empty_list() -> None:
     assert settings.cors_allowed_origins == []
 
 
+def test_readonly_directory_settings_are_loaded_from_environment(monkeypatch) -> None:
+    monkeypatch.setenv("AD_READONLY_BIND_USER", "svc-reader@example.test")
+    monkeypatch.setenv("AD_READONLY_BIND_PASSWORD_FILE", "/run/secrets/ldap-password")
+    monkeypatch.setenv("AD_LDAPS_CA_CERTS_FILE", "/run/certs/domain-ca.pem")
+    monkeypatch.setenv("AD_DIRECTORY_SEARCH_LIMIT", "42")
+    settings = Settings(_env_file=None)
+    assert settings.ad_readonly_bind_user == "svc-reader@example.test"
+    assert settings.ad_readonly_bind_password_file == "/run/secrets/ldap-password"
+    assert settings.ad_ldaps_ca_certs_file == "/run/certs/domain-ca.pem"
+    assert settings.ad_directory_search_limit == 42
+
+
 def test_web_settings_are_loaded_from_environment(monkeypatch) -> None:
     monkeypatch.setenv("WEB_DEMO_MODE", "true")
     monkeypatch.setenv("FLASK_SECRET_KEY", "a-local-test-secret")

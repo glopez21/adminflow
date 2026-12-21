@@ -45,6 +45,13 @@ class Settings(BaseSettings):
 
     ldap_port: int = Field(default=389)
     ldaps_port: int = Field(default=636)
+    ad_readonly_bind_user: str = Field(default="")
+    ad_readonly_bind_password: str = Field(default="")
+    ad_readonly_bind_password_file: str | None = Field(default=None)
+    ad_ldaps_ca_certs_file: str | None = Field(default=None)
+    ad_directory_search_limit: int = Field(default=100, ge=1, le=500)
+    ad_ldap_connect_timeout: int = Field(default=5, ge=1, le=30)
+    ad_ldap_receive_timeout: int = Field(default=10, ge=1, le=60)
 
     default_ou: str = Field(default="ou=Users,dc=yourdomain,dc=com")
     default_group: str = Field(default="Domain Users")
@@ -128,6 +135,13 @@ AD_PASSWORD = settings.ad_password
 
 LDAP_PORT = settings.ldap_port
 LDAPS_PORT = settings.ldaps_port
+AD_READONLY_BIND_USER = settings.ad_readonly_bind_user
+AD_READONLY_BIND_PASSWORD = settings.ad_readonly_bind_password
+AD_READONLY_BIND_PASSWORD_FILE = settings.ad_readonly_bind_password_file
+AD_LDAPS_CA_CERTS_FILE = settings.ad_ldaps_ca_certs_file
+AD_DIRECTORY_SEARCH_LIMIT = settings.ad_directory_search_limit
+AD_LDAP_CONNECT_TIMEOUT = settings.ad_ldap_connect_timeout
+AD_LDAP_RECEIVE_TIMEOUT = settings.ad_ldap_receive_timeout
 
 DEFAULT_OU = settings.default_ou
 DEFAULT_GROUP = settings.default_group

@@ -7,6 +7,7 @@ This index points to the material that previously lived in the root `README.md`.
 ## Guides
 
 - [Optional Compose UI preview](CONTAINER-UI.md) — explore the dashboard without AD
+- [Cluster integration pilot](CLUSTER-DEPLOYMENT.md) — read-only LDAPS access boundaries and setup
 - [Overview](OVERVIEW.md) — use cases, tech stack, and project structure
 - [Features](FEATURES.md) — supported connection types
 - [Getting Started](GETTING-STARTED.md) — prerequisites, install, Docker, and running the app

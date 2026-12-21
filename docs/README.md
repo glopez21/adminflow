@@ -6,7 +6,7 @@ This index points to the material that previously lived in the root `README.md`.
 
 ## Guides
 
-- [Local container UI](CONTAINER-UI.md) — start and explore the Compose dashboard without AD
+- [Optional Compose UI preview](CONTAINER-UI.md) — explore the dashboard without AD
 - [Overview](OVERVIEW.md) — use cases, tech stack, and project structure
 - [Features](FEATURES.md) — supported connection types
 - [Getting Started](GETTING-STARTED.md) — prerequisites, install, Docker, and running the app

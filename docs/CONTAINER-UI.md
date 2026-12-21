@@ -1,4 +1,7 @@
-# Local container UI
+# Optional Compose UI preview
+
+This is a development preview only. The deployment and Windows test target is
+the native Windows machine; see the [Windows test-loop runbook](WINDOWS-UPDATE.md).
 
 The Compose development stack starts the FastAPI service, Redis, and the Flask
 dashboard. The dashboard can be explored without a Windows domain by using

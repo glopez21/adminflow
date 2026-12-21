@@ -1,7 +1,31 @@
 """AdminFlow Configuration Settings using Pydantic Settings."""
 
-from pydantic import Field
+import json
+from typing import Annotated, Any
+
+from pydantic import BeforeValidator, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _parse_origins(value: Any) -> Any:
+    """Accept comma-separated or JSON-array CORS origins from .env."""
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return []
+        if text.startswith("["):
+            try:
+                decoded = json.loads(text)
+            except json.JSONDecodeError:
+                pass
+            else:
+                if isinstance(decoded, list):
+                    return [str(item).strip() for item in decoded if str(item).strip()]
+        return [item.strip() for item in text.split(",") if item.strip()]
+    return value
+
+
+CorsOrigins = Annotated[list[str], BeforeValidator(_parse_origins)]
 
 
 class Settings(BaseSettings):
@@ -11,6 +35,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
+        enable_decoding=False,
     )
 
     ad_server: str = Field(default="dc01.yourdomain.com")
@@ -54,7 +79,7 @@ class Settings(BaseSettings):
     azure_client_id: str | None = Field(default=None)
     azure_client_secret: str | None = Field(default=None)
 
-    cors_allowed_origins: list[str] = Field(default=[])
+    cors_allowed_origins: CorsOrigins = Field(default=[])
     cors_allow_credentials: bool = Field(default=True)
 
     api_key_admin: str = Field(default="ad-admin-key-001")

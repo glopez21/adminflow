@@ -23,20 +23,20 @@ uv sync
 ### Docker Quick Start
 
 ```bash
-# Start API server + Redis
-docker compose up -d
+# Start the API, web dashboard, and Redis (builds development images)
+docker compose up --build -d
 
 # Start with Celery worker (full profile)
 docker compose --profile full up -d
-
-# Run the interactive demo (dev profile)
-docker compose --profile dev up
 
 # Stop all services
 docker compose down
 ```
 
-The API will be available at `http://localhost:8000` and interactive docs at `http://localhost:8000/docs`. No Active Directory environment is required — all AD-dependent endpoints degrade gracefully with informative messages.
+The dashboard is available at `http://localhost:5000` and the API docs at
+`http://localhost:8002/docs`. The UI uses deterministic demo data by default
+and does not require Active Directory. See [Local container UI](CONTAINER-UI.md)
+for login details and demo-mode behavior.
 
 ### Running the Application
 

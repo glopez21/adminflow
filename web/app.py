@@ -55,7 +55,7 @@ import sys
 from pathlib import Path
 
 # Add parent directory to path for imports
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from flask import Flask, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import (
@@ -73,6 +73,7 @@ from src.health_checks.ad_health import ADHealthChecker
 from src.security.ad_security import ADSecurityAuditor
 from src.user_management.ad_user_manager import ADUserManager
 from src.utils.ad_connection import ADConnection
+from web import demo_data
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -82,9 +83,7 @@ logger = logging.getLogger(__name__)
 # ============================================================================
 
 app = Flask(__name__)
-# WARNING: Change this secret key in production!
-# Use environment variable: os.environ.get("FLASK_SECRET_KEY")
-app.secret_key = "change-this-secret-key-in-production"
+app.secret_key = settings.settings.flask_secret_key
 
 # ============================================================================
 # FLASK-LOGIN CONFIGURATION
@@ -114,12 +113,18 @@ class User(UserMixin):
         self.role = role
 
 
-# Mock user database for demonstration
-# WARNING: Replace with proper database and strong passwords in production
+# Local web users, sourced from the same settings as API/JWT auth.
 USERS = {
-    "admin": {"password": generate_password_hash("admin123"), "role": "admin"},
-    "viewer": {"password": generate_password_hash("viewer123"), "role": "viewer"},
+    settings.settings.admin_user: {
+        "password": generate_password_hash(settings.settings.admin_password),
+        "role": "admin",
+    }
 }
+if settings.settings.viewer_user and settings.settings.viewer_password:
+    USERS[settings.settings.viewer_user] = {
+        "password": generate_password_hash(settings.settings.viewer_password),
+        "role": "viewer",
+    }
 
 
 @login_manager.user_loader
@@ -172,7 +177,7 @@ def get_ad_connection():
 @login_required
 def index():
     """Root page - redirects to dashboard for authenticated users."""
-    return render_template("index.html", user=current_user)
+    return redirect(url_for("dashboard"))
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -193,7 +198,7 @@ def login():
             if check_password_hash(USERS[username]["password"], password):
                 user = User(username, username, USERS[username]["role"])
                 login_user(user)
-                return redirect(url_for("index"))
+                return redirect(url_for("dashboard"))
 
         flash("Invalid credentials", "error")
 
@@ -236,6 +241,9 @@ def dashboard_stats():
     Returns:
         JSON: Dashboard statistics dictionary
     """
+    if settings.settings.web_demo_mode:
+        return jsonify(demo_data.dashboard_stats())
+
     try:
         conn = get_ad_connection()
         user_mgr = ADUserManager(conn)
@@ -255,8 +263,15 @@ def dashboard_stats():
             }
         )
     except Exception as e:
-        logger.error(f"Dashboard stats error: {e}")
-        return jsonify({"error": str(e)}), 500
+        logger.error("Dashboard stats error: %s", e)
+        return jsonify(
+            {
+                "inactive_accounts": 0,
+                "privileged_accounts": 0,
+                "locked_accounts": 0,
+                "warning": f"AD data unavailable: {e}",
+            }
+        )
 
 
 @app.route("/api/users/list")
@@ -271,12 +286,16 @@ def list_users():
     Returns:
         JSON: List of users or error message
     """
+    if settings.settings.web_demo_mode:
+        return jsonify(demo_data.list_users())
+
     try:
         conn = get_ad_connection()
         conn.disconnect()
         return jsonify({"users": [], "message": "Connect to AD to list users"})
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        logger.error("List users error: %s", e)
+        return jsonify({"users": [], "warning": f"AD data unavailable: {e}"})
 
 
 @app.route("/api/users/create", methods=["POST"])
@@ -295,7 +314,10 @@ def create_user():
     Returns:
         JSON: Creation result or error message
     """
-    data = request.json
+    data = request.get_json(silent=True) or {}
+
+    if settings.settings.web_demo_mode:
+        return jsonify(demo_data.create_user(data))
 
     try:
         conn = get_ad_connection()
@@ -315,7 +337,8 @@ def create_user():
         conn.disconnect()
         return jsonify(result)
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        logger.error("Create user error: %s", e)
+        return jsonify({"error": f"AD unavailable; user was not created: {e}"}), 503
 
 
 @app.route("/groups")
@@ -336,7 +359,9 @@ def list_groups():
     Returns:
         JSON: List of groups or error message
     """
-    return jsonify({"groups": [], "message": "Connect to AD to list groups"})
+    if settings.settings.web_demo_mode:
+        return jsonify(demo_data.list_groups())
+    return jsonify({"groups": [], "warning": "AD data unavailable; connect to a domain."})
 
 
 @app.route("/health")
@@ -357,6 +382,9 @@ def health_check():
     Returns:
         JSON: Health check report or error message
     """
+    if settings.settings.web_demo_mode:
+        return jsonify(demo_data.health_report())
+
     try:
         conn = get_ad_connection()
         checker = ADHealthChecker(conn)
@@ -364,7 +392,13 @@ def health_check():
         conn.disconnect()
         return jsonify(result)
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        logger.error("Health check error: %s", e)
+        return jsonify(
+            {
+                "overall_status": "unavailable",
+                "warning": f"AD health checks unavailable: {e}",
+            }
+        )
 
 
 @app.route("/security")
@@ -386,6 +420,9 @@ def security_audit():
     Returns:
         JSON: Security audit report or error message
     """
+    if settings.settings.web_demo_mode:
+        return jsonify(demo_data.security_report())
+
     try:
         conn = get_ad_connection()
         auditor = ADSecurityAuditor(conn)
@@ -393,7 +430,13 @@ def security_audit():
         conn.disconnect()
         return jsonify(result)
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        logger.error("Security audit error: %s", e)
+        return jsonify(
+            {
+                "overall_status": "unavailable",
+                "warning": f"Security audit unavailable: {e}",
+            }
+        )
 
 
 @app.route("/systems")
@@ -426,9 +469,15 @@ def remote_connect():
     Returns:
         JSON: Connection test result
     """
-    data = request.json
-    target = data.get("target")
-    conn_type = data.get("type")
+    data = request.get_json(silent=True) or {}
+    target = str(data.get("target", "")).strip()
+    conn_type = str(data.get("type", "")).strip()
+
+    if not target or not conn_type:
+        return jsonify({"error": "Both target and connection type are required."}), 400
+
+    if settings.settings.web_demo_mode:
+        return jsonify(demo_data.connection_result(target, conn_type))
 
     from src.utils.remote_connections import ConnectionFactory
 
@@ -445,6 +494,31 @@ def remote_connect():
         )
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/systems/port-scan", methods=["POST"])
+@login_required
+def demo_port_scan():
+    """Return simulated scan results for the UI demo; never scans a real host."""
+    if not settings.settings.web_demo_mode:
+        return jsonify(
+            {
+                "error": "Port scanning is disabled in this web UI.",
+                "warning": "Enable WEB_DEMO_MODE for simulated results.",
+                "ports": [],
+            }
+        ), 503
+
+    data = request.get_json(silent=True) or {}
+    host = str(data.get("host", "")).strip()
+    ports = data.get("ports", [])
+    if not host or not isinstance(ports, list):
+        return jsonify({"error": "A host and list of ports are required."}), 400
+    try:
+        parsed_ports = [int(port) for port in ports]
+    except (TypeError, ValueError):
+        return jsonify({"error": "Ports must be integers."}), 400
+    return jsonify(demo_data.port_scan_result(host, parsed_ports))
 
 
 @app.route("/jobs")

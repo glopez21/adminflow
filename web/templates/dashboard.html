@@ -70,6 +70,7 @@
             <a href="/health" class="btn">Run Health Check</a>
             <a href="/remote" class="btn">Remote Connection</a>
         </div>
+        <p id="dashboardWarning" role="status" style="color:#805b00;"></p>
     </div>
     <script>
         fetch('/api/dashboard/stats')
@@ -78,6 +79,7 @@
                 document.getElementById('inactive-count').textContent = data.inactive_accounts || 0;
                 document.getElementById('privileged-count').textContent = data.privileged_accounts || 0;
                 document.getElementById('locked-count').textContent = data.locked_accounts || 0;
+                document.getElementById('dashboardWarning').textContent = data.warning || '';
             })
             .catch(e => console.error(e));
     </script>

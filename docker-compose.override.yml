@@ -1,43 +1,55 @@
-version: "3.8"
-
 services:
   api:
     build:
       context: .
       dockerfile: Dockerfile.dev
-    ports:
-      - "8000:8000"
     environment:
-      - AD_SERVER=dc01.local
-      - AD_BASE_DN=dc=local
-      - AD_USER=admin@local
-      - AD_PASSWORD=admin
-      - API_SECRET_KEY=dev-secret-key
-      - JWT_SECRET_KEY=dev-jwt-secret
-    volumes:
-      - .:/app
-    command: uvicorn src.api.main:app --reload --host 0.0.0.0 --port 8000
+      AD_SERVER: ${AD_SERVER:-dc01.example.local}
+      AD_BASE_DN: ${AD_BASE_DN:-dc=example,dc=local}
+      AD_USER: ${AD_USER:-admin@example.local}
+      AD_PASSWORD: ${AD_PASSWORD:-}
+      DEFAULT_OU: ${DEFAULT_OU:-ou=Users,dc=example,dc=local}
+      API_SECRET_KEY: ${API_SECRET_KEY:-local-compose-api-secret}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-compose-jwt-secret-change-me}
+      API_KEY_ADMIN: ${API_KEY_ADMIN:-local-compose-admin-key}
+      API_KEY_AUTOMATION: ${API_KEY_AUTOMATION:-local-compose-automation-key}
+      API_KEY_READONLY: ${API_KEY_READONLY:-local-compose-readonly-key}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-local-demo-password}
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: sqlite:////app/adminflow.db
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5000}
+    command: uv run uvicorn src.api.main:app --host 0.0.0.0 --port 8000
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/status"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   web:
     build:
       context: .
       dockerfile: Dockerfile.dev
     ports:
-      - "5000:5000"
+      - "${ADMINFLOW_WEB_PORT:-5000}:5000"
     environment:
-      - FLASK_APP=web.app
-      - AD_SERVER=dc01.local
-      - AD_BASE_DN=dc=local
-      - AD_USER=admin@local
-      - AD_PASSWORD=admin
-    volumes:
-      - .:/app
-    command: flask run --host=0.0.0.0 --port=5000
-
-  worker:
-    build:
-      context: .
-      dockerfile: Dockerfile.dev
-    volumes:
-      - .:/app
-    command: celery -A src.tasks.celery worker --loglevel=debug
+      FLASK_APP: web.app
+      FLASK_SECRET_KEY: ${FLASK_SECRET_KEY:-local-compose-flask-secret-change-me}
+      WEB_DEMO_MODE: ${WEB_DEMO_MODE:-true}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-local-demo-password}
+      VIEWER_USER: ${VIEWER_USER:-viewer}
+      VIEWER_PASSWORD: ${VIEWER_PASSWORD:-local-viewer-password}
+      AD_SERVER: ${AD_SERVER:-dc01.example.local}
+      AD_BASE_DN: ${AD_BASE_DN:-dc=example,dc=local}
+      AD_USER: ${AD_USER:-admin@example.local}
+      AD_PASSWORD: ${AD_PASSWORD:-}
+      DEFAULT_OU: ${DEFAULT_OU:-ou=Users,dc=example,dc=local}
+    command: uv run flask --app web.app run --host=0.0.0.0 --port=5000
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:5000/login"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s

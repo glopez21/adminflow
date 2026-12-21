@@ -93,6 +93,11 @@ class Settings(BaseSettings):
     viewer_user: str | None = Field(default=None)
     viewer_password: str | None = Field(default=None)
 
+    # Web dashboard settings. The demo mode lets the UI be exercised in a
+    # container without a Windows domain or pyad.
+    flask_secret_key: str = Field(default="dev-only-flask-secret")
+    web_demo_mode: bool = Field(default=False)
+
     rate_limit_per_minute: int = Field(default=60)
 
     ad_pool_max_size: int = Field(default=10)
@@ -150,3 +155,6 @@ AZURE_CLIENT_SECRET = settings.azure_client_secret
 
 CORS_ALLOWED_ORIGINS = settings.cors_allowed_origins
 CORS_ALLOW_CREDENTIALS = settings.cors_allow_credentials
+
+FLASK_SECRET_KEY = settings.flask_secret_key
+WEB_DEMO_MODE = settings.web_demo_mode

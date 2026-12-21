@@ -4,13 +4,16 @@
 
 ## Web Dashboard
 
-A Flask-based web dashboard is available at `http://localhost:5000` (default credentials: `admin` / `admin123`).
+A Flask-based web dashboard is available at `http://localhost:5000`. Configure
+`ADMIN_USER` and `ADMIN_PASSWORD` for login. For a containerized demo without
+Active Directory, follow the [Local container UI](CONTAINER-UI.md) guide.
 
 ```bash
 uv run python -m web.app
 ```
 
-> **Note**: Most functionality is accessible via the REST API at `http://localhost:8000/docs`.
+> **Note**: When started with Docker Compose, the REST API docs are at
+> `http://localhost:8002/docs`. A directly started API uses port `8000`.
 
 ## CLI Usage
 

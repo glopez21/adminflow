@@ -40,7 +40,9 @@
             document.getElementById('auditResult').innerHTML = 'Running...';
             const res = await fetch('/api/security/audit');
             const data = await res.json();
-            document.getElementById('auditResult').innerHTML = '<pre>' + JSON.stringify(data, null, 2) + '</pre>';
+            const output = document.createElement('pre');
+            output.textContent = JSON.stringify(data, null, 2);
+            document.getElementById('auditResult').replaceChildren(output);
         }
     </script>
 </body>

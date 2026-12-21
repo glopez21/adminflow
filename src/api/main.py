@@ -34,7 +34,7 @@ API Documentation:
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -44,6 +44,7 @@ from slowapi.util import get_remote_address
 import config.settings as settings
 
 # Import route modules - each handles a specific domain
+from src.api.middleware.auth import enforce_auth
 from src.api.routes import auth, groups, health, migration, security, systems, users
 
 # Utility imports
@@ -149,13 +150,18 @@ app.add_middleware(
 # ROUTER REGISTRATION
 # ============================================================================
 
+# Every domain router is authenticated at registration time. Only the token
+# endpoint, root/status, and the OpenAPI/docs routes remain public.
+# ``enforce_auth`` additionally requires write scope for mutations.
+protected = [Depends(enforce_auth)]
+
 app.include_router(auth.router, prefix="/api/auth", tags=["Authentication"])
-app.include_router(users.router, prefix="/api/users", tags=["Users"])
-app.include_router(groups.router, prefix="/api/groups", tags=["Groups"])
-app.include_router(health.router, prefix="/api/health", tags=["Health"])
-app.include_router(security.router, prefix="/api/security", tags=["Security"])
-app.include_router(migration.router, prefix="/api/migration", tags=["Migration"])
-app.include_router(systems.router, prefix="/api/systems", tags=["Systems"])
+app.include_router(users.router, prefix="/api/users", tags=["Users"], dependencies=protected)
+app.include_router(groups.router, prefix="/api/groups", tags=["Groups"], dependencies=protected)
+app.include_router(health.router, prefix="/api/health", tags=["Health"], dependencies=protected)
+app.include_router(security.router, prefix="/api/security", tags=["Security"], dependencies=protected)
+app.include_router(migration.router, prefix="/api/migration", tags=["Migration"], dependencies=protected)
+app.include_router(systems.router, prefix="/api/systems", tags=["Systems"], dependencies=protected)
 
 
 # ============================================================================

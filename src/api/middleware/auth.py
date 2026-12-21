@@ -29,13 +29,14 @@ Example:
     curl -H "Authorization: Bearer <token>" http://localhost:8000/api/users
 """
 
+import hmac
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import bcrypt
 import jwt
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import APIKeyHeader, APIKeyQuery, HTTPBearer
 from fastapi.security.http import HTTPAuthorizationCredentials
 from pydantic import BaseModel
@@ -55,6 +56,17 @@ API_KEYS = {
 }
 
 DEFAULT_API_KEYS = {"ad-admin-key-001", "ad-auto-key-002", "ad-read-key-003"}
+
+# Scopes granted when authenticating with an API key. The "readonly" key must
+# never be able to perform AD mutations, even though it can authenticate.
+_API_KEY_SCOPES: dict[str, list[str]] = {
+    "admin": ["read", "write", "admin"],
+    "automation": ["read", "write"],
+    "readonly": ["read"],
+}
+
+# HTTP methods that change AD or inventory state and therefore need write scope.
+_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
 def _check_default_keys() -> None:
@@ -281,21 +293,21 @@ async def get_current_user(
     # Method 1: Check X-API-Key header
     if api_key:
         for username, key in API_KEYS.items():
-            if key == api_key:
+            if hmac.compare_digest(key, api_key):
                 logger.debug(f"Authenticated via header API key: {username}")
-                return TokenData(username=username, scopes=["read", "write"])
+                return TokenData(username=username, scopes=_API_KEY_SCOPES[username])
 
-        logger.warning(f"Invalid API key attempted: {api_key[:10]}...")
+        logger.warning("Invalid API key attempted in header")
         raise HTTPException(status_code=403, detail="Invalid API key")
 
     # Method 2: Check api_key query parameter
     if query_key:
         for username, key in API_KEYS.items():
-            if key == query_key:
+            if hmac.compare_digest(key, query_key):
                 logger.debug(f"Authenticated via query API key: {username}")
-                return TokenData(username=username, scopes=["read", "write"])
+                return TokenData(username=username, scopes=_API_KEY_SCOPES[username])
 
-        logger.warning(f"Invalid query API key attempted: {query_key[:10]}...")
+        logger.warning("Invalid API key attempted in query parameter")
         raise HTTPException(status_code=403, detail="Invalid API key")
 
     # Method 3: Check JWT token
@@ -314,6 +326,26 @@ async def get_current_user(
 # ============================================================================
 # AUTHORIZATION DEPENDENCIES
 # ============================================================================
+
+
+async def enforce_auth(
+    request: Request, current_user: TokenData = Depends(get_current_user)
+) -> TokenData:
+    """Authenticate every request and enforce write scope on mutations.
+
+    Applied as a router-level dependency so no endpoint can accidentally be
+    left unprotected. Read-only credentials may GET, but cannot POST/PUT/
+    PATCH/DELETE. Users with the ``admin`` scope bypass the write check.
+    """
+    if request.method in _WRITE_METHODS:
+        scopes = set(current_user.scopes)
+        if "write" not in scopes and "admin" not in scopes:
+            logger.warning(
+                f"User '{current_user.username}' attempted "
+                f"{request.method} {request.url.path} without write scope"
+            )
+            raise HTTPException(status_code=403, detail="Write scope required")
+    return current_user
 
 
 async def get_admin_user(current_user: TokenData = Depends(get_current_user)):

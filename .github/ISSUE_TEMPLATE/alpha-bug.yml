@@ -1,0 +1,72 @@
+name: Alpha bug (Windows test)
+description: Report an issue found while testing an alpha build on Windows
+title: "[alpha] "
+labels: ["windows-test"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing. Never paste passwords, API keys, JWTs, or domain
+        admin credentials into this form. Redact hostnames if needed.
+  - type: input
+    id: build
+    attributes:
+      label: AdminFlow build
+      description: Tag or short commit SHA (`git rev-parse --short HEAD`)
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Windows version / build
+      placeholder: Windows 11 23H2 (22631.x)
+    validations:
+      required: true
+  - type: input
+    id: tools
+    attributes:
+      label: Python / uv version
+      placeholder: Python 3.11.x, uv 0.11.x
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options:
+        - alpha-blocker (app will not start / auth broken)
+        - high (AD action fails or is unsafe)
+        - medium (feature wrong)
+        - low (cosmetic)
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the exact command or curl request where possible.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log excerpt
+      description: Redact secrets and hostnames. `logs/ad_automation.log` is useful.
+      render: shell
+  - type: input
+    id: correlation
+    attributes:
+      label: Correlation ID
+      description: X-Correlation-ID from the request, if one was used.

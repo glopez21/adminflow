@@ -13,6 +13,10 @@ concurrency:
 
 env:
   PYTHON_VERSION: "3.11"
+  # Non-default values so the fail-closed auth guard never blocks CI.
+  API_KEY_ADMIN: ci-admin-key
+  API_KEY_AUTOMATION: ci-automation-key
+  API_KEY_READONLY: ci-readonly-key
 
 jobs:
   lint:
@@ -93,7 +97,40 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Smoke test
         run: |
-          docker run -d --name test-adminflow -p 8000:8000 adminflow:latest
-          sleep 5
-          curl -sf http://localhost:8000/ || echo "Health check endpoint may use different path"
+          docker run -d --name test-adminflow -p 8000:8000 \
+            -e API_KEY_ADMIN="$API_KEY_ADMIN" \
+            -e API_KEY_AUTOMATION="$API_KEY_AUTOMATION" \
+            -e API_KEY_READONLY="$API_KEY_READONLY" \
+            adminflow:latest
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/ >/dev/null; then
+              echo "API is up"
+              docker stop test-adminflow
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "API failed to start"
+          docker logs test-adminflow
           docker stop test-adminflow
+          exit 1
+
+  windows-verify:
+    name: Windows verify
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Import API with CI credentials
+        run: uv run python -c "import src.api.main; print('import ok')"
+      - name: Run tests
+        run: uv run pytest tests/ -q

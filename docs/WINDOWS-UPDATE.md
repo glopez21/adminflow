@@ -11,7 +11,31 @@ cd adminflow
 uv sync --frozen
 copy .env.example .env
 # Edit .env: set unique API_KEY_* values, JWT_SECRET_KEY, ADMIN_PASSWORD,
-# and the AD_SERVER / AD_BASE_DN / AD_USER / AD_PASSWORD for your domain.
+# FLASK_SECRET_KEY, and the AD_SERVER / AD_BASE_DN / AD_USER / AD_PASSWORD
+# for your lab. Use WEB_DEMO_MODE=true for safe mock data, or false to use AD.
+```
+
+## Run the web dashboard on Windows
+
+The dashboard runs natively on Windows; Docker is not required. In a separate
+PowerShell window, from the repository directory:
+
+```powershell
+uv run flask --app web.app run --host 127.0.0.1 --port 5000
+```
+
+Open <http://127.0.0.1:5000> and sign in with `ADMIN_USER` /
+`ADMIN_PASSWORD` from `.env`. Set `WEB_DEMO_MODE=true` to exercise the UI with
+sample data without contacting AD. Set it to `false` only when intentionally
+testing against the configured lab domain. In demo mode, user creation is a
+no-op and remote/port results are simulated.
+
+## Start the REST API (if needed)
+
+The Flask dashboard talks directly to its configured services; start the API
+separately only if you also need REST endpoints or API integrations:
+
+```powershell
 uv run python -m src.api.main
 ```
 
@@ -24,8 +48,8 @@ git pull --ff-only origin main
 uv sync --frozen
 ```
 
-Restart the API. If a pull refuses because of local edits, stash them first
-(`git stash`) rather than forcing.
+Restart the API and dashboard processes after updating. If a pull refuses
+because of local edits, stash them first (`git stash`) rather than forcing.
 
 ## Pin or roll back
 

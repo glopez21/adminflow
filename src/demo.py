@@ -8,13 +8,18 @@ every major feature, then shuts down cleanly.
 """
 
 import json
-import signal
 import subprocess
 import sys
 import time
 
+from config.settings import settings
+
 BASE_URL = "http://localhost:8000"
-API_KEY = "ad-admin-key-001"
+API_KEY = settings.api_key_admin
+ADMIN_USER = settings.admin_user
+ADMIN_PASSWORD = settings.admin_password
+AUTH_PROBE_PATH = "/api/systems/"
+INACTIVE_DAYS = 90
 
 
 def print_header(text: str):
@@ -64,11 +69,11 @@ def safe_req(method, url, label="Response", **kwargs):
         print(json.dumps(data, indent=4))
         return data, r.status_code
     except requests.exceptions.Timeout:
-        print("  ⏱  Timed out (no AD server or network available in this environment)")
+        print("  [timeout] Timed out (no AD server or network available in this environment)")
         print(f"  {label}: {{}}")
         return {}, None
     except requests.exceptions.RequestException as e:
-        print(f"  ⚠  Error: {e}")
+        print(f"  [error] Error: {e}")
         print(f"  {label}: {{}}")
         return {}, None
 
@@ -78,7 +83,7 @@ def run_demo():
 
     print()
     print("=" * 72)
-    print("  AdminFlow — Live API Demo")
+    print("  AdminFlow - Live API Demo")
     print("  Starting server and running feature showcase...")
     print("=" * 72)
 
@@ -102,8 +107,8 @@ def run_demo():
             print("Server failed to start within 15s")
             return 1
 
-        # ── 1. Root + Status ──
-        print_header("1. SERVER STATUS — no auth required")
+        # -- 1. Root + Status --
+        print_header("1. SERVER STATUS - no auth required")
 
         print_step(1.1, "Welcome endpoint")
         safe_req(requests.get, f"{BASE_URL}/")
@@ -111,31 +116,31 @@ def run_demo():
         print_step(1.2, "API configuration status")
         safe_req(requests.get, f"{BASE_URL}/api/status")
 
-        # ── 2. Authentication ──
+        # -- 2. Authentication --
         print_header("2. AUTHENTICATION")
 
         print_step(2.1, "API Key via X-API-Key header")
-        safe_req(requests.get, f"{BASE_URL}/api/status",
+        safe_req(requests.get, f"{BASE_URL}{AUTH_PROBE_PATH}",
                  headers={"X-API-Key": API_KEY})
 
         print_step(2.2, "API Key via query parameter")
-        safe_req(requests.get, f"{BASE_URL}/api/status",
+        safe_req(requests.get, f"{BASE_URL}{AUTH_PROBE_PATH}",
                  params={"api_key": API_KEY})
 
-        print_step(2.3, "JWT — obtain token (username/password)")
+        print_step(2.3, "JWT - obtain token (username/password)")
         r = safe_req(requests.post, f"{BASE_URL}/api/auth/token",
-                     data={"username": "admin", "password": "admin123"})
+                     data={"username": ADMIN_USER, "password": ADMIN_PASSWORD})
         token = r[0].get("access_token", "") if isinstance(r[0], dict) else ""
 
         if token:
-            print_step(2.4, "JWT — use token for authenticated request")
-            safe_req(requests.get, f"{BASE_URL}/api/status",
+            print_step(2.4, "JWT - use token for authenticated request")
+            safe_req(requests.get, f"{BASE_URL}{AUTH_PROBE_PATH}",
                      headers={"Authorization": f"Bearer {token}"})
 
         print_step(2.5, "No credentials (expect 401)")
-        safe_req(requests.get, f"{BASE_URL}/api/status")
+        safe_req(requests.get, f"{BASE_URL}{AUTH_PROBE_PATH}")
 
-        # ── 3. API Documentation ──
+        # -- 3. API Documentation --
         print_header("3. API DOCUMENTATION")
 
         print_step(3.1, "OpenAPI schema")
@@ -153,7 +158,7 @@ def run_demo():
             print(f"\n  docs: {BASE_URL}/docs")
             print(f"  redoc: {BASE_URL}/redoc")
 
-        # ── 4. Network Scanning ──
+        # -- 4. Network Scanning --
         print_header("4. NETWORK SCANNING")
 
         print_step(4.1, "Ping a host")
@@ -185,7 +190,7 @@ def run_demo():
         safe_req(requests.get, f"{BASE_URL}/api/systems/",
                  headers={"X-API-Key": API_KEY})
 
-        # ── 5. Health Checks ──
+        # -- 5. Health Checks --
         print_header("5. AD HEALTH CHECKS")
         print("  (Will show errors/timeouts without a real AD server)")
         print()
@@ -214,7 +219,7 @@ def run_demo():
         safe_req(requests.get, f"{BASE_URL}/api/health/dns",
                  headers={"X-API-Key": API_KEY}, timeout=30)
 
-        # ── 6. Security ──
+        # -- 6. Security --
         print_header("6. SECURITY AUDITS")
 
         print_step(6.1, "Find privileged accounts")
@@ -226,14 +231,14 @@ def run_demo():
                  headers={"X-API-Key": API_KEY}, timeout=15)
 
         print_step(6.3, "List inactive accounts")
-        safe_req(requests.get, f"{BASE_URL}/api/security/inactive",
-                 params={"days": 90}, headers={"X-API-Key": API_KEY}, timeout=15)
+        safe_req(requests.get, f"{BASE_URL}/api/security/inactive/{INACTIVE_DAYS}",
+                 headers={"X-API-Key": API_KEY}, timeout=15)
 
         print_step(6.4, "List locked accounts")
         safe_req(requests.get, f"{BASE_URL}/api/security/locked",
                  headers={"X-API-Key": API_KEY}, timeout=15)
 
-        # ── 7. User Management ──
+        # -- 7. User Management --
         print_header("7. USER MANAGEMENT")
 
         print_step(7.1, "Create a new user")
@@ -271,7 +276,7 @@ def run_demo():
         safe_req(requests.get, f"{BASE_URL}/api/users/inactive/90",
                  headers={"X-API-Key": API_KEY}, timeout=15)
 
-        # ── 8. Group Management ──
+        # -- 8. Group Management --
         print_header("8. GROUP MANAGEMENT")
 
         print_step(8.1, "Create a security group")
@@ -291,14 +296,14 @@ def run_demo():
         safe_req(requests.get, f"{BASE_URL}/api/groups/empty",
                  headers={"X-API-Key": API_KEY}, timeout=15)
 
-        # ── 9. Migration ──
+        # -- 9. Migration --
         print_header("9. MIGRATION")
 
         print_step(9.1, "Export user attributes for migration")
         safe_req(requests.get, f"{BASE_URL}/api/migration/export/jdoe",
                  headers={"X-API-Key": API_KEY}, timeout=15)
 
-        # ── 10. Summary ──
+        # -- 10. Summary --
         print_header("DEMO COMPLETE")
         print("""
   AdminFlow Feature Summary
@@ -317,12 +322,14 @@ def run_demo():
   [x] Celery task queue for async operations
   [x] APScheduler for recurring automation
   [x] CLI tool (uv run adminflow) for script-based operations
-  [x] 29 passing tests, ruff + mypy clean
+  [x] Full pytest suite, ruff + mypy clean
   [x] Docker Compose with API + Redis + Celery + monitoring
 """)
 
     finally:
-        proc.send_signal(signal.SIGINT)
+        # Windows does not support sending SIGINT to a child process.
+        # terminate() works on both Windows and POSIX.
+        proc.terminate()
         try:
             proc.wait(timeout=10)
         except subprocess.TimeoutExpired:

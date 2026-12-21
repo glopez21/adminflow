@@ -28,7 +28,28 @@
     </div>
     <div class="main">
         <div class="header"><h1>Group Management</h1></div>
-        <div class="card"><p>Connect to AD to view and manage groups.</p></div>
+        <div class="card"><h2>Groups</h2><div id="groupsResult">Loading groups...</div></div>
     </div>
+    <script>
+        async function loadGroups() {
+            const result = await (await fetch('/api/groups/list')).json();
+            const container = document.getElementById('groupsResult');
+            if (!result.groups || result.groups.length === 0) {
+                container.textContent = result.warning || result.message || 'No groups available.';
+                return;
+            }
+            const table = document.createElement('table');
+            table.innerHTML = '<tr><th>Name</th><th>Members</th><th>Scope</th></tr>';
+            result.groups.forEach(group => {
+                const row = table.insertRow();
+                [group.name, group.members, group.scope].forEach(value => {
+                    const cell = row.insertCell();
+                    cell.textContent = value == null ? '' : value;
+                });
+            });
+            container.replaceChildren(table);
+        }
+        loadGroups();
+    </script>
 </body>
 </html>

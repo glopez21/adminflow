@@ -33,11 +33,16 @@
     <div class="main">
         <div class="header"><h1>User Management</h1></div>
         <div class="card">
+            <h2>Users</h2>
+            <div id="usersResult">Loading users...</div>
+        </div>
+        <div class="card">
             <h2>Create New User</h2>
             <div class="form-group"><label>Username</label><input type="text" id="username"></div>
             <div class="form-group"><label>First Name</label><input type="text" id="firstName"></div>
             <div class="form-group"><label>Last Name</label><input type="text" id="lastName"></div>
             <div class="form-group"><label>Email</label><input type="email" id="email"></div>
+            <div class="form-group"><label>Initial Password</label><input type="password" id="password" required></div>
             <div class="form-group"><label>Department</label><input type="text" id="department"></div>
             <div class="form-group"><label>Title</label><input type="text" id="title"></div>
             <button class="btn" onclick="createUser()">Create User</button>
@@ -52,12 +57,30 @@
                 email: document.getElementById('email').value,
                 department: document.getElementById('department').value,
                 title: document.getElementById('title').value,
-                password: 'ChangeMe123!'
+                password: document.getElementById('password').value
             };
+            if (!data.password) { alert('Enter an initial password.'); return; }
             const res = await fetch('/api/users/create', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(data) });
             const result = await res.json();
-            alert(result.status || result.error);
+            alert(result.message || result.error || result.status);
         }
+        async function loadUsers() {
+            const result = await (await fetch('/api/users/list')).json();
+            const container = document.getElementById('usersResult');
+            if (!result.users || result.users.length === 0) {
+                container.textContent = result.warning || result.message || 'No users available.';
+                return;
+            }
+            const table = document.createElement('table');
+            table.innerHTML = '<tr><th>Username</th><th>Name</th><th>Email</th><th>Department</th><th>Status</th></tr>';
+            result.users.forEach(user => {
+                const row = table.insertRow();
+                [user.username, user.display_name, user.email, user.department, user.enabled ? 'Enabled' : 'Disabled']
+                    .forEach(value => { const cell = row.insertCell(); cell.textContent = value || ''; });
+            });
+            container.replaceChildren(table);
+        }
+        loadUsers();
     </script>
 </body>
 </html>

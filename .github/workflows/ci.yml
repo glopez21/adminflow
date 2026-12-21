@@ -114,6 +114,39 @@ jobs:
           docker logs test-adminflow
           docker stop test-adminflow
           exit 1
+      - name: Compose UI smoke
+        run: |
+          set -euo pipefail
+          trap 'docker compose down -v' EXIT
+          docker compose up --build -d
+
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:5000/login >/dev/null \
+              && curl -fsS http://localhost:8002/openapi.json >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+
+          curl -fsS http://localhost:5000/login >/dev/null
+          curl -fsS http://localhost:8002/openapi.json >/dev/null
+
+          cookies=$(mktemp)
+          login_status=$(curl -sS -c "$cookies" -o /dev/null -w '%{http_code}' \
+            -d 'username=admin&password=local-demo-password' \
+            http://localhost:5000/login)
+          test "$login_status" = "302"
+
+          for path in dashboard users groups health security systems remote jobs settings; do
+            curl -fsS -b "$cookies" "http://localhost:5000/$path" >/dev/null
+          done
+
+          curl -fsS -b "$cookies" http://localhost:5000/api/dashboard/stats \
+            | grep -q '"demo":true'
+          curl -fsS -b "$cookies" -H 'Content-Type: application/json' \
+            -d '{"host":"example.local","ports":[80,443]}' \
+            http://localhost:5000/api/systems/port-scan | grep -q '"demo":true'
+          rm -f "$cookies"
 
   windows-verify:
     name: Windows verify

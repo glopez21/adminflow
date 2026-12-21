@@ -40,7 +40,9 @@
             document.getElementById('healthResult').innerHTML = 'Running...';
             const res = await fetch('/api/health/check');
             const data = await res.json();
-            document.getElementById('healthResult').innerHTML = '<pre>' + JSON.stringify(data, null, 2) + '</pre>';
+            const output = document.createElement('pre');
+            output.textContent = JSON.stringify(data, null, 2);
+            document.getElementById('healthResult').replaceChildren(output);
         }
     </script>
 </body>

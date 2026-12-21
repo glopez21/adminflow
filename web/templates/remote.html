@@ -81,7 +81,9 @@
             if (!target) { document.getElementById('result').innerHTML = '<div class="result error">Please enter a target</div>'; return; }
             const res = await fetch('/api/remote/connect', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({target, type}) });
             const data = await res.json();
-            document.getElementById('result').innerHTML = `<div class="result ${data.success ? 'success' : 'error'}">${data.message}</div>`;
+            const result = document.getElementById('result');
+            result.className = `result ${data.success ? 'success' : 'error'}`;
+            result.textContent = data.message || data.error || 'Connection test failed.';
         }
         async function scanPorts() {
             const host = document.getElementById('scanHost').value;
@@ -89,10 +91,20 @@
             document.getElementById('scanResult').innerHTML = '<div class="result">Scanning...</div>';
             const res = await fetch(`/api/systems/port-scan`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({host, ports: [22,23,80,443,445,3389,5985]}) });
             const data = await res.json();
-            let html = '<table><tr><th>Port</th><th>Status</th><th>Service</th></tr>';
-            data.ports.forEach(p => { html += `<tr><td>${p.port}</td><td>${p.status}</td><td>${p.service}</td></tr>`; });
-            html += '</table>';
-            document.getElementById('scanResult').innerHTML = html;
+            if (!res.ok) {
+                document.getElementById('scanResult').textContent = data.error || 'Scan unavailable.';
+                return;
+            }
+            const table = document.createElement('table');
+            table.innerHTML = '<tr><th>Port</th><th>Status</th><th>Service</th></tr>';
+            data.ports.forEach(port => {
+                const row = table.insertRow();
+                [port.port, port.status, port.service].forEach(value => {
+                    const cell = row.insertCell();
+                    cell.textContent = value;
+                });
+            });
+            document.getElementById('scanResult').replaceChildren(table);
         }
     </script>
 </body>

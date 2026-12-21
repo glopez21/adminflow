@@ -4,13 +4,18 @@
 
 ## Web Dashboard
 
-A Flask-based web dashboard is available at `http://localhost:5000` (default credentials: `admin` / `admin123`).
+On the Windows deployment machine, start the Flask dashboard natively:
 
 ```bash
-uv run python -m web.app
+uv run flask --app web.app run --host 127.0.0.1 --port 5000
 ```
 
-> **Note**: Most functionality is accessible via the REST API at `http://localhost:8000/docs`.
+Open `http://127.0.0.1:5000` and use the `ADMIN_USER` / `ADMIN_PASSWORD`
+configured in `.env`. The Compose preview is optional; see
+[Optional Compose UI preview](CONTAINER-UI.md).
+
+> **Note**: If the REST API is also started natively, its docs are at
+> `http://localhost:8000/docs`.
 
 ## CLI Usage
 

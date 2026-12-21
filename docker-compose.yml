@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile
     ports:
-      - "8000:8000"
+      - "${ADMINFLOW_API_PORT:-8002}:8000"
     environment:
       - AD_SERVER=${AD_SERVER:-dc01.yourdomain.com}
       - AD_BASE_DN=${AD_BASE_DN:-dc=yourdomain,dc=com}
@@ -15,7 +15,7 @@ services:
       - REDIS_URL=redis://redis:6379/0
     depends_on:
       redis:
-        condition: service_started
+        condition: service_healthy
     volumes:
       - ./logs:/app/logs
       - ./reports:/app/reports
@@ -63,10 +63,13 @@ services:
 
   redis:
     image: redis:7-alpine
-    ports:
-      - "6379:6379"
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     restart: unless-stopped
 
 volumes:

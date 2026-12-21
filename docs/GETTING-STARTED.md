@@ -20,27 +20,34 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 uv sync
 ```
 
-### Docker Quick Start
+### Native Windows dashboard
 
-```bash
-# Start API server + Redis
-docker compose up -d
-
-# Start with Celery worker (full profile)
-docker compose --profile full up -d
-
-# Run the interactive demo (dev profile)
-docker compose --profile dev up
-
-# Stop all services
-docker compose down
+```powershell
+uv sync --frozen
+copy .env.example .env
+# Configure ADMIN_USER, ADMIN_PASSWORD, FLASK_SECRET_KEY, WEB_DEMO_MODE,
+# and AD settings in .env.
+uv run flask --app web.app run --host 127.0.0.1 --port 5000
 ```
 
-The API will be available at `http://localhost:8000` and interactive docs at `http://localhost:8000/docs`. No Active Directory environment is required — all AD-dependent endpoints degrade gracefully with informative messages.
+Open `http://127.0.0.1:5000` and sign in with the configured admin credentials.
+Set `WEB_DEMO_MODE=true` for safe sample data without AD; set it to `false` only
+when intentionally testing against an authorized lab domain. See the
+[Windows test-loop runbook](WINDOWS-UPDATE.md).
+
+### Optional container preview
+
+The Compose stack is a development preview, not the Windows deployment path:
+
+```sh
+docker compose up --build -d
+```
+
+See [Optional Compose UI preview](CONTAINER-UI.md) for its ports and demo login.
 
 ### Running the Application
 
-#### Option 1: REST API Server (Recommended)
+#### REST API Server
 
 ```bash
 # Start FastAPI server

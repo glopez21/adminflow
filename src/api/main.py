@@ -45,7 +45,7 @@ import config.settings as settings
 
 # Import route modules - each handles a specific domain
 from src.api.middleware.auth import enforce_auth
-from src.api.routes import auth, groups, health, migration, security, systems, users
+from src.api.routes import auth, directory, groups, health, migration, security, systems, users
 
 # Utility imports
 from src.db.session import init_db
@@ -157,6 +157,7 @@ protected = [Depends(enforce_auth)]
 
 app.include_router(auth.router, prefix="/api/auth", tags=["Authentication"])
 app.include_router(users.router, prefix="/api/users", tags=["Users"], dependencies=protected)
+app.include_router(directory.router, prefix="/api/directory", tags=["Directory"], dependencies=protected)
 app.include_router(groups.router, prefix="/api/groups", tags=["Groups"], dependencies=protected)
 app.include_router(health.router, prefix="/api/health", tags=["Health"], dependencies=protected)
 app.include_router(security.router, prefix="/api/security", tags=["Security"], dependencies=protected)
